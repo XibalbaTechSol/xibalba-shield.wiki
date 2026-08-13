@@ -11,6 +11,7 @@
 - [Policy Engine](policy-engine.md)
 - [SLM Cascade Tiers](slm-cascade-tiers.md)
 - [Sensor Model](sensor-model.md)
+- [Shield Detection Quality Metrics](shield-detection-quality-metrics.md)
 
 ### Entities
 
