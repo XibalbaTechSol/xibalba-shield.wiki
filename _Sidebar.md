@@ -6,6 +6,7 @@
 
 - [Action Broker](action-broker.md)
 - [Event Router](event-router.md)
+- [Exporter Remediation](exporter-remediation.md)
 - [Guardrail Hooks](guardrail-hooks.md)
 - [Integrity Exporter](integrity-exporter.md)
 - [Policy Engine](policy-engine.md)
