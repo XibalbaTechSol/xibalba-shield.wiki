@@ -5,6 +5,7 @@
 ### Concepts
 
 - [Action Broker](action-broker.md)
+- [Configurable Advisory Inference](advisory-inference.md)
 - [Event Router](event-router.md)
 - [Exporter Remediation](exporter-remediation.md)
 - [Guardrail Hooks](guardrail-hooks.md)

@@ -38,6 +38,7 @@ flowchart TD
 ## Pages by category
 
 ### Concepts
+- [Configurable Advisory Inference](advisory-inference.md)
 - [Event Router](event-router.md)
 - [Policy Engine](policy-engine.md)
 - [Action Broker](action-broker.md)
