@@ -24,6 +24,7 @@ source_files:
 - [Combined-condition regression coverage](#combined-condition-regression-coverage)
 - [Documented drift vs. README.md and CLAUDE.md — now corrected](#documented-drift-vs-readme-md-and-claude-md-now-corrected)
 - [Interface shape reused by Tier 2](#interface-shape-reused-by-tier-2)
+- [Conformance with the shared decision vectors (2026-10-11)](#conformance-with-the-shared-decision-vectors-2026-10-11)
 - [Related pages](#related-pages)
 
 ## Overview
@@ -36,6 +37,15 @@ today, which is **not** what the repository's own README.md and CLAUDE.md still 
 [Documented drift](#documented-drift-vs-readme-md-and-claude-md-now-corrected) below) — that gap
 was the reason
 this page's confidence is `medium` rather than `high`.
+
+`PolicyEngine.evaluate_with_basis(event, ctx) -> (PolicyDecision, DecisionBasis)` runs the same
+evaluation and also returns what a gate *receipt* must record in the SDK's decision vocabulary:
+`decision` (permit/deny/log_only), `reason_code`, `controls`, `pack_hash` and `event_class`.
+`evaluate()` is a thin wrapper that returns the first element, so its contract is unchanged. The
+basis is the **final** verdict: when the local risk gate hardens a result after the pack answered,
+it records `deny` with `INTEGRITY_LOCAL_RISK_CONTAIN`/`INTEGRITY_LOCAL_RISK_ESCALATE` (the
+`INTEGRITY_` prefix is reserved for gate-level outcomes, so a pack cannot forge it). Used by
+`shield gate-daemon --receipt-dir`; see [Guardrail Hooks](guardrail-hooks.md).
 
 ## What `evaluate()` actually does
 
@@ -166,6 +176,22 @@ this is the intended, tested current behavior, not an accidental regression.
 `shield/agent_core/slm_backend.py`'s `SlmBackend` protocol implements — a Tier-2 backend is a
 drop-in escalation path with the same call shape, not a parallel decision system. See
 [SLM Cascade Tiers](slm-cascade-tiers.md).
+
+## Conformance with the shared decision vectors (2026-10-11)
+
+`tests/test_decision_vectors.py` runs the 49 gate-level vectors of integrity-core's
+`integrity-sdk/tests/conformance/decision_vectors.json` through `PolicyEngine.evaluate_with_basis` with only the OPA
+transport stubbed (integrity-core B2 stage 4; BCC and the SDK run the same file). Shield's entrypoint is the whole
+`data.shield.policy` package object, so the engine extracts the contract result from it:
+
+- none of `decision` / `reason_code` / `controls` present, or an undefined result: nothing matched, the pack's per-event-class
+  default applies (this is why the two `{}` vectors carry a pinned Shield exception);
+- any of them present: a rule matched, and exactly what it produced goes to `resolve()`;
+- a result that is not an object at all: goes to `resolve()` too.
+
+Before this, a result with `decision` but no `reason_code`, and any non-object result, were read as "nothing matched" and took the
+default (`log_only` or `permit` for sensor events), a fail-open the contract and BCC do not have. Ten vectors caught it. Mutations
+of the extraction (non-object as no-match, requiring both keys) fail 8 and 2 vectors.
 
 ## Related pages
 

@@ -240,3 +240,70 @@
   `reason_code`/`truncated`, and bounding the length of provider-returned `risk_category`, which is
   stored verbatim and is B5 territory. Tail/head truncation of a trace is undetectable from the file
   alone and needs an external anchor.
+
+## [2026-10-07] update | Gate daemon emits signed, chained receipts (integrity-core B2)
+
+- Added `shield/gate_receipts.py` (`GateReceiptWriter`) and `shield gate-daemon --receipt-dir`:
+  one signed, chained receipt per decision, written and `fsync`-ed before the answer, with signed
+  checkpoints every N receipts and on a clean stop. The format is `integrity_sdk.core.receipts`;
+  Shield adds only the emitting side. Documented in `concepts/guardrail-hooks.md`.
+- `PolicyEngine.evaluate_with_basis` returns the final `DecisionBasis` (reason code, controls, pack
+  hash) a receipt needs; `evaluate` is unchanged. The response gains `receipt` and
+  `receipt_status` (`recorded|disabled|failed|skipped`).
+- Failure posture: starting fails closed on any log that does not verify (a torn final line, never
+  acknowledged, is the one discarded exception); recording fails open to the caller and says so,
+  unless `--strict-receipts`.
+- Found by the live run, not the unit tests: `log_id` was derived from the raw device id and so put
+  it in the file in the clear. Now `default_log_id` derives it from the HMAC.
+- Verified live against the real CLI daemon, real OPA and a real signed pack with `integrity-cli`'s
+  independent verifier: intact passes; a flipped decision is BAD_SIGNATURE; a removed tail is
+  TRUNCATED; the wrong key is UNTRUSTED_SIGNER.
+- Corrected stale text: `hook_runner` has spoken to this socket since integrity-core #166.
+- Not done: BCC emitting the same receipts, shared conformance vectors, log rotation, anchoring
+  (B4). Source review covers `shield/gate_receipts.py`, `shield/gate_daemon.py`,
+  `shield/policy_engine/engine.py` and `shield/cli.py`.
+
+## [2026-10-07] update | Gate receipts are strict by default
+
+- A call whose receipt cannot be recorded is now **denied** in enforce mode by default
+  (`strict_receipts=True` in `evaluate_pre_tool_use`, `GateServer` and `serve_forever`). Opt out
+  with `shield gate-daemon --lenient-receipts`; `--strict-receipts` is removed because it is the
+  default. Observe mode never blocks. Updated `concepts/guardrail-hooks.md`.
+- Stated cost: a full disk or failing volume stops the gate answering `allow` until the receipt
+  log is writable, so a strict gate trades availability for a complete record.
+- Tests pin the default at the library signature, behaviourally, and at the CLI wiring
+  (mutation-checked: inverting the CLI flag, or reverting either library default, fails a test).
+
+## [2026-10-10] refactor | Gate receipts now use the SDK's shared writer
+
+- `shield/gate_receipts.py` is a thin adapter over `integrity_sdk.core.receipt_writer` (integrity-core B2 stage 3), the
+  same writer `bcc_middleware` uses, so the hardest-to-get-right code has one copy. Shield keeps its own vocabulary
+  (`tool_name` + input digest bound into the action), its `shield-gate:` log id, and a flat single-log layout.
+- No behavior change: a test pins the receipt hashes against the pre-swap writer from the same fixed key and inputs
+  (receipts.jsonl and checkpoints.jsonl were also compared byte for byte when the swap was made), so existing logs keep
+  verifying and extending. Strict-by-default is unchanged. Tests that injected failures via the deleted private
+  `writer._receipts_fd` now use the SDK writer's `_current.receipts_fd`.
+- Full suite: 627 passed, 17 skipped; 2 failures (`test_spool_enqueue_survives_an_unwritable_path...`,
+  `test_from_environment_raises_on_unwritable_outbox`) are unrelated and fail identically on clean `main` (this sandbox runs
+  as root, so "unwritable" paths are writable).
+
+## [2026-10-11] fix | Policy results are interpreted by the shared decision vectors; two fail-opens closed
+
+- Added `tests/test_decision_vectors.py`, which runs integrity-core's shared decision vectors (B2 stage 4) through
+  `PolicyEngine.evaluate_with_basis`. It found that the engine read a result with `decision` but no `reason_code`, and any
+  non-object result (string, list, number, boolean), as "no rule matched", so they took the event class default (`log_only` or
+  `permit` for sensor events) instead of failing closed as the decision contract and BCC do.
+- Fixed in `shield/policy_engine/engine.py`: any contract key present means a rule matched and goes to `resolve()` as it is
+  (half-formed => `INTEGRITY_MALFORMED_DECISION`, deny); a non-object result goes to `resolve()` too. An object with none of the
+  contract keys still means "no match" (Shield's entrypoint is the whole package object); two vectors record that as a pinned
+  Shield exception.
+- Behavior change: only for malformed policy output, which a verified pack should never produce. CI's integrity-core pin is
+  bumped in this PR to a ref that carries the vector file.
+
+## [2026-10-11] fix | Root-safe failure tests; guardrail-hooks TOC regenerated
+
+- Three tests simulated "cannot write" with a `chmod`-ed directory, which does nothing for root: two failed as root and one
+  passed without exercising the failure (`test_export_decision_still_returns_a_clean_failure_when_disk_is_also_full`). They
+  now put a regular file where the directory must be, which fails for every user. Full suite: 680 passed, 17 skipped, 0 failed.
+- Regenerated the stale TOC in `docs/wiki/concepts/guardrail-hooks.md` (`scripts/wiki_toc.py --check` now passes).
+
