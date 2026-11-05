@@ -5,7 +5,9 @@
 ### Concepts
 
 - [Action Broker](action-broker.md)
+- [Commissioning Ladder](commissioning-ladder.md)
 - [Configurable Advisory Inference](advisory-inference.md)
+- [Device App](device-app.md)
 - [Event Router](event-router.md)
 - [Exporter Remediation](exporter-remediation.md)
 - [Guardrail Hooks](guardrail-hooks.md)
