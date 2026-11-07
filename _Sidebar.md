@@ -24,7 +24,7 @@
 
 ### Architecture
 
-- [Ecosystem Role](ecosystem-role.md)
+- [Ecosystem Role & Four-Repository Topology](ecosystem-role.md)
 - [Enforcement Pipeline](enforcement-pipeline.md)
 
 ### Open queries
