@@ -453,3 +453,60 @@
   `ais_zone_entitlement:<status>`.
 - New gate flags `--zone-entitlement-file` and `--zone-entitlement-key`, with config fields
   `gate_zone.entitlement_file` and `gate_zone.entitlement_keys`. Updated `concepts/guardrail-hooks.md`.
+
+## [2026-11-13] code | Backend usage ledger for `shield usage-report`
+
+- New `shield/backend/usage_ledger.py` and `POST /api/shield/usage`. A report is accepted only
+  when its checkpoint verifies under the device's registered key, the counts sum to the range, and
+  `tree_size == seq_to + 1`.
+- Ledger `usage_reports`, keyed by `(tenant_id, log_id, seq_from)`. A replay is a no-op. A changed
+  body or an overlapping range is a 409. Gaps are worked out when read.
+- `GET /api/shield/usage` (admin) returns the month's totals per device, plus every log's gaps.
+- Updated `concepts/guardrail-hooks.md`.
+
+## [2026-11-13] code | Plans catalog, tenant plans, entitlement issuing and fetch
+
+- New `shield/backend/plans.py` (`ShieldPlan` and an env-loaded catalog that fails closed) and
+  `shield/backend/plans_store.py` (the `tenant_plans` table, where no row means free).
+- New `shield/backend/entitlement_issuer.py`, which serves `GET /api/shield/entitlement` and signs with
+  `SHIELD_ENTITLEMENT_SIGNING_KEY` through the existing `sign_entitlement`. With no key, nothing is
+  issued. Enrollment pins the key as `gate_zone.entitlement_keys`.
+- New `shield/entitlement_sync.py` and `shield entitlement-fetch`. The fetcher writes atomically, only
+  verified documents replace the file, and the gate never imports the fetcher.
+- Updated `concepts/guardrail-hooks.md`. Setting the new env vars on Render is an operator action.
+
+
+## [2026-11-13] code | Stripe checkout, portal, webhook and seat sync (billing phase 3c)
+
+- New `shield/backend/shield_billing.py`. Each paid plan is one subscription with two prices: a
+  licensed per-device seat, and a metered overage backed by a Billing Meter. Both prices are checked
+  against the plan catalog on every checkout, and a mismatch answers 503.
+- Routes: `POST /api/shield/billing/{checkout,portal,sync}` and `GET /api/shield/billing` (admin).
+  `POST /api/shield/stripe/webhook` reads the raw body before any JSON parsing, and the signature is
+  its only authentication.
+- The webhook is the only writer of `tenant_plans`. It re-reads the subscription from Stripe, so an
+  event body never decides the plan. The event id and the plan are written in one transaction. On
+  Render it forces a Supabase checkpoint and answers 503 if that fails, so Stripe redelivers.
+- Trial: a tenant's first checkout gets 14 days (`SHIELD_STRIPE_TRIAL_DAYS`) with the card collected
+  up front. There is one trial per tenant (`billing_customers.trial_used_at`).
+- Enrollment syncs the seat count off the request thread, with prorations. Each change gets its own
+  idempotency key from a `seat_syncs` row id, and phase 3d reads those rows for the period's device
+  maximum.
+- Design §9 now records the price suggestions and the trial decision. `render.yaml` declares the
+  `SHIELD_STRIPE_*` keys, which the operator sets.
+
+## [2026-11-13] code | Overage meter event at period close (billing phase 3d)
+
+- `invoice.created` (subscription-cycle invoices only) closes a period. The handler re-reads the
+  invoice and the subscription, computes `max(0, billable − seats × included_per_device)` from
+  `usage_reports` received in the period and the period's maximum seat count, and sends a single meter
+  event timestamped inside the period, while the invoice is still a draft.
+- `meter_submissions` is the dedupe ledger. The row is written before the send, which fixes the value,
+  and the Stripe event is marked processed together with the acknowledgement. A send unacknowledged
+  for longer than Stripe's identifier window waits for operator reconciliation instead of being resent.
+- The webhook now records Stripe-side seat changes into `seat_syncs`, so the history covers checkout
+  and portal quantities too.
+- Checkout also validates the meter and the overage price's per-1,000 `transform_quantity`.
+- Limits: immediate cancellations and mid-period plan changes bill no overage (under-billing only). The
+  portal must cancel at period end without plan switching, and the webhook endpoint must subscribe to
+  `invoice.created`. Design §5 has the details.

@@ -29,6 +29,7 @@ source_files:
 - [The out-of-process gate: shield gate-daemon](#the-out-of-process-gate-shield-gate-daemon)
   - [Signed, chained receipts (--receipt-dir)](#signed-chained-receipts-receipt-dir)
   - [The zone mask (--zone-mode)](#the-zone-mask-zone-mode)
+  - [Usage reports and the backend ledger (shield usage-report)](#usage-reports-and-the-backend-ledger-shield-usage-report)
 - [Related pages](#related-pages)
 
 ## Overview
@@ -218,6 +219,33 @@ hosted oracle in the request path.
   `plan`. The response's `zone_mask` carries both `mode` (the mode applied) and `requested_mode`.
   This is a licence check, not a security boundary: whoever owns the device can change the code.
   Design: `docs/superpowers/specs/2026-11-12-shield-plans-metering-design.md` §6.
+- **Where the entitlement comes from.** The backend issues it at `GET /api/shield/entitlement?tenant_id=&device_id=`
+  (device credential required; a device can only fetch its own). `shield entitlement-fetch --device-config
+  FILE [--entitlement-file PATH] [--once]` fetches it and writes it atomically (temp file, fsync, rename),
+  but only after it verifies against the keys pinned at enrollment as `ok` or `plan`. A failed fetch, a
+  503, or a document that does not verify leaves the existing file untouched, so the gate keeps its last
+  valid entitlement until that document's own `not_after`. It is a separate process: the gate never
+  imports it. Enrollment pins the signer key(s) in the device config as `gate_zone.entitlement_keys`
+  when issuing is configured.
+  - **Who gets `zone_enforce: true`:** a configured paid plan that includes enforce, with status
+    `active`, `trialing` or `past_due`, a `period_end`, `period_end + grace` still ahead, and a device
+    that is not synthetic. Such a document is valid until `period_end + grace`. Everything else, free
+    included, gets a signed document with `zone_enforce: false`, valid for `grace` from now. A cancelled
+    tenant's file is therefore replaced rather than left enforcing.
+  - **Plans** (`shield/backend/plans.py`, `ShieldPlan`): `free` defaults to the §9 suggestions (2
+    devices, 5,000 decisions per device, no enforce). `pro` and `team` exist only once their price,
+    allowance and overage are set. Any invalid value means that plan is not loaded, and the reason is logged. A tenant's
+    plan is the `tenant_plans` row (`shield/backend/plans_store.py`). No row means free. No HTTP setter
+    exists yet, because tenant-scoped admin tokens would let a tenant upgrade itself. Phase 3c's Stripe webhook will
+    write it.
+  - **Environment variables. Setting them on Render is an operator action:**
+    `SHIELD_ENTITLEMENT_SIGNING_KEY` (Ed25519 private key as inline PKCS#8 PEM; `\n` escapes
+    accepted) or `SHIELD_ENTITLEMENT_SIGNING_KEY_FILE` (a path to it). Set exactly one. If neither is set,
+    or the key is invalid, nothing is issued (503), devices stay in shadow, and no key is ever generated.
+    `SHIELD_ENTITLEMENT_PREVIOUS_KEYS` (comma-separated base64 public keys still pinned during a
+    rotation). `SHIELD_ENTITLEMENT_GRACE_DAYS` (1 to 90, default 7). The plan catalog uses
+    `SHIELD_PLAN_<ID>_<FIELD>`, for example
+    `SHIELD_PLAN_PRO_PER_DEVICE_MONTHLY_CENTS`, or `SHIELD_PLAN_CATALOG_JSON` for all plans at once.
 - **Where the zone comes from.** A zone provider is a callable `agent_id -> zone`. Two ship:
   `static` (the default: `--zone`, `--zone-agent AGENT=ZONE`) and `ais` (below). Another scorer
   attaches with `register_zone_provider(name, factory)` or `--zone-provider package.module:factory`.
@@ -249,6 +277,30 @@ hosted oracle in the request path.
 The same settings can live in the device config as a `gate_zone` object; a flag overrides the
 matching field. Not built: reading the Oracle's AIS (L1) as a provider; the `ais` provider uses only
 local evidence.
+
+### Usage reports and the backend ledger (`shield usage-report`)
+
+Billing counts receipts, not requests, and never sits in the decision path. `shield usage-report`
+reads the receipt log, verifies it, and sends one report per signed checkpoint to
+`POST /api/shield/usage`: the range `[seq_from, seq_to]`, the counts `billable` /
+`excluded_mask` / `excluded_fault` (the same exclusions as the AIS score), and the checkpoint
+itself. The cursor (`usage_cursor.json`) advances only when the backend answers 2xx.
+
+The backend (`shield/backend/usage_ledger.py`) accepts a report only if:
+
+- the checkpoint verifies, and its signer is the key the device is **currently** registered with
+  (`did:integrity:sha256(pubkey)` equals `devices.integrity_agent_id`). A device with no registered
+  key gets 403, and so does a log signed by a key the device no longer holds;
+- `checkpoint.log_id` matches, `checkpoint.tree_size == seq_to + 1`, and the counts sum to the range;
+- the body names the device that authenticated.
+
+The ledger, `usage_reports`, is keyed by `(tenant_id, log_id, seq_from)`. An identical replay is a
+200 no-op. A different body for a stored range, or a range overlapping a stored one, is a 409. Gaps
+are computed when read and never filled in. A reinstall is a new `log_id`, so it adds to the total.
+Usage counts toward the month in which the backend **received** it. `GET /api/shield/usage?tenant_id=…&period=YYYY-MM`
+(admin) returns per-device totals with synthetic devices left out, and every log's gaps. The split
+between classes is self-reported. The checkpoint fixes the total and the content but not the
+split; a later audit spot-checks it (design §3.4).
 
 ## Related pages
 
