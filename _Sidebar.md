@@ -16,6 +16,7 @@
 - [SLM Cascade Tiers](slm-cascade-tiers.md)
 - [Sensor Model](sensor-model.md)
 - [Shield Detection Quality Metrics](shield-detection-quality-metrics.md)
+- [Xibalba Solutions Enterprise & Commercial Operations](xibalba-solutions-enterprise.md)
 
 ### Entities
 
