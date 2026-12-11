@@ -4,7 +4,7 @@
 > now — see the schema's "no aspirational content" rule. This is a focused core set covering
 > Shield's actual architecture, not an exhaustive catalog — contributions adding more pages are
 > welcome.
-> Last updated: 2026-11-18 | Total pages: 18 (13 concepts, 2 entities, 2 architecture, 1 query)
+> Last updated: 2026-11-21 | Total pages: 22 (17 concepts, 2 entities, 2 architecture, 1 query)
 
 ## Acronym glossary
 
@@ -14,10 +14,13 @@
 - [OTel](event-router.md) — OpenTelemetry
 - [eBPF](sensor-model.md) — extended Berkeley Packet Filter (Linux kernel-level sensing)
 - [OPA](policy-engine.md) — Open Policy Agent
-- [A2A](slm-cascade-tiers.md) — Agent-to-Agent (Tier 3 escalation protocol, `[PLANNED]`)
+- [A2A](agent0-architecture.md) — Agent-to-Agent communication over canonical RFC 8785 envelopes
 
 ## Concepts
 
+- [Agent0 Architecture & A2A Security Mesh](agent0-architecture.md) — ERC-8004 tokens (#4 shield.local, #5 shield.cloud, #10774 xibalba.agy), mutual DID verification, and policy confinement
+- [Kernel Procfs Network Sensor & Real Containment](procfs-network-sensor.md) — real `/proc/net/tcp` socket telemetry, inode-to-PID correlation, and zero-mock containment via `NftFlowBlocker` & `SIGTERM`
+- [Policy Pack Studio & Live OPA Editor](policy-studio-opa.md) — in-browser Rego editor with live validation, disk persistence, and hot runtime deployment via `PUT /v1/policies/<id>`
 - [Configurable Advisory Inference](advisory-inference.md) — tenant-configurable Jev, local classifier, Lila JSON, and OpenAI-compatible advisory providers with deterministic enforcement authority preserved
 - [Event Router](event-router.md) — `EventRouter.handle()`'s exact step ordering: Tier 1 → optional Tier 2 → containment (before any network call) → guardrail hooks → two independent export paths → event log
 - [Policy Engine](policy-engine.md) — Tier 1; delegates evaluation to a local OPA sidecar with packaged, explicitly selected profile bundles
@@ -30,6 +33,7 @@
 - [SLM Cascade Tiers](slm-cascade-tiers.md) — the 3-tier Hybrid Cascading Architecture: Tier 1 real, Tier 2 has real inference code now wired via `--slm-backend`, Tier 3 `[PLANNED]`
 - [Sensor Model](sensor-model.md) — the `Sensor` protocol, the synthetic dev sensor, verified/pending Linux eBPF probes, and honest Windows/macOS stubs
 - [Exporter Remediation](exporter-remediation.md) — authenticated, bounded `retry`/`flush`/`reconnect` recovery jobs; not a remote shell
+- [UI Authentication, OAuth SSO & Pairing](ui-auth-and-pairing.md) — Auth0 OIDC integration (`dev-2acdt0dlqgi0pqcu`), Google/GitHub Social SSO, 2-column 0-scroll layout standard, and RFC 8628 device pairing
 - [Xibalba Solutions Enterprise & Commercial Operations](xibalba-solutions-enterprise.md) — corporate authority, executive contacts, and the 3 commercial software pillars
 
 ## Entities
